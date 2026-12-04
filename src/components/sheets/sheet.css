@@ -262,8 +262,26 @@
 }
 .ds-imgtools {
   display: flex;
+  flex-wrap: wrap;
   gap: 8px;
   margin-top: 8px;
+}
+.ds-drop.compact {
+  padding: 12px;
+}
+.ds-drop.compact .thumb {
+  margin-top: 0;
+  max-height: 150px;
+}
+.ds-opt {
+  font-size: 11px;
+  font-weight: 700;
+  color: var(--ds-ink-2);
+  background: var(--ds-zebra);
+  border-radius: 999px;
+  padding: 2px 8px;
+  margin-inline-start: 6px;
+  vertical-align: middle;
 }
 .ds-imgtools .ds-btn {
   background: var(--ds-zebra);
@@ -552,6 +570,33 @@
   max-height: 96mm;
   object-fit: contain;
   display: block;
+}
+/* pitch setup on a session's cover page: fills whatever the plan and the thumbnails leave */
+.ds-layout-sec {
+  flex: 1;
+  display: flex;
+  flex-direction: column;
+  min-height: 0;
+}
+.ds-diagram.ds-layout {
+  flex: 1;
+  min-height: 62mm;
+  max-height: none;
+}
+.ds-diagram.ds-layout img {
+  position: absolute;
+  inset: 0;
+  width: 100%;
+  height: 100%;
+  max-height: none;
+  object-fit: contain;
+}
+/* drill thumbnails share the cover with a pitch setup: one compact row */
+.ds-plan-thumbs.row {
+  gap: 2.5mm;
+}
+.ds-plan-thumbs.row .lbl {
+  font-size: 7.5pt;
 }
 .ds-diagram .empty {
   color: var(--ds-ink-2);

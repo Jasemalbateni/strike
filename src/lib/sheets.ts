@@ -44,6 +44,10 @@ export type DrillSheet = {
   session_date: string | null;
   age_group: string;
   drills: SheetDrill[];
+  /** optional pitch-setup picture for a session (how the drills are laid out on the pitch) — shown on the cover page */
+  layout_img?: string | null;
+  /** the drawing (drills.id) the pitch-setup picture was rendered from, if any */
+  layout_drill_id?: string | null;
   status: SheetStatus;
   review_note: string;
   author_id: string | null;

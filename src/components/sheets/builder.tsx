@@ -66,8 +66,13 @@ export default function SheetBuilder({ sheet, me, authorName, reviewerName, toda
   const [status, setStatus] = useState<SheetStatus>(sheet?.status ?? "draft");
   const [reviewNote, setReviewNote] = useState(sheet?.review_note ?? "");
   const [returnOpen, setReturnOpen] = useState(false);
-  const [pickOpen, setPickOpen] = useState(false);
+  /** drawing picker target: the active drill's diagram, or the session's pitch setup */
+  const [pickOpen, setPickOpen] = useState<false | "drill" | "layout">(false);
+  /** index = drill to receive the diagram; -1 = the session's pitch setup */
   const [rendering, setRendering] = useState<{ board: Board; drillId: string; index: number } | null>(null);
+  const [layoutImg, setLayoutImg] = useState(sheet?.layout_img ?? "");
+  const [layoutDrillId, setLayoutDrillId] = useState<string | null>(sheet?.layout_drill_id ?? null);
+  const layoutFileRef = useRef<HTMLInputElement>(null);
   const renderRef = useRef<HTMLDivElement>(null);
   const [dirty, setDirty] = useState(!!fromDrawing);
   const [viewing, setViewing] = useState(!!initialView && !!sheet);
@@ -198,7 +203,27 @@ export default function SheetBuilder({ sheet, me, authorName, reviewerName, toda
       if (fileRef.current) fileRef.current.value = "";
     }
   }
-  /* render a studio drawing (SVG) → PNG → storage → diagram of drill `index` */
+  /* pitch setup (optional, sessions): an uploaded picture of how the drills sit on the pitch */
+  async function setLayoutImage(file: File | null | undefined) {
+    if (!file || !file.type.startsWith("image/")) return;
+    setUploading(true);
+    try {
+      const blob = await shrink(file);
+      const path = `${me.id}/${crypto.randomUUID()}.jpg`;
+      const { error } = await supabase.storage.from(BUCKET).upload(path, blob, { contentType: "image/jpeg", upsert: false });
+      if (error) throw error;
+      const { data } = supabase.storage.from(BUCKET).getPublicUrl(path);
+      setLayoutImg(data.publicUrl);
+      setLayoutDrillId(null);
+      setDirty(true);
+    } catch {
+      flash("تعذّر رفع الصورة — تحقق من الاتصال", "err");
+    } finally {
+      setUploading(false);
+      if (layoutFileRef.current) layoutFileRef.current.value = "";
+    }
+  }
+  /* render a studio drawing (SVG) → PNG → storage → diagram of drill `index` (or the pitch setup when index = -1) */
   useEffect(() => {
     if (!rendering) return;
     const host = renderRef.current;
@@ -216,7 +241,12 @@ export default function SheetBuilder({ sheet, me, authorName, reviewerName, toda
         if (error) throw error;
         const { data } = supabase.storage.from(BUCKET).getPublicUrl(path);
         if (cancelled) return;
-        setDrills((a) => a.map((d, i) => (i === rendering.index ? { ...d, img: data.publicUrl, drill_id: rendering.drillId } : d)));
+        if (rendering.index < 0) {
+          setLayoutImg(data.publicUrl);
+          setLayoutDrillId(rendering.drillId);
+        } else {
+          setDrills((a) => a.map((d, i) => (i === rendering.index ? { ...d, img: data.publicUrl, drill_id: rendering.drillId } : d)));
+        }
         setDirty(true);
       } catch {
         if (!cancelled) flash("تعذّر تحويل الرسم إلى صورة", "err");
@@ -241,9 +271,20 @@ export default function SheetBuilder({ sheet, me, authorName, reviewerName, toda
   }, []);
 
   function useDrawing(d: Drawing) {
+    const target = pickOpen;
     setPickOpen(false);
+    if (target === "layout") {
+      setRendering({ board: parseBoard(d.board), drillId: d.id, index: -1 });
+      return;
+    }
     setRendering({ board: parseBoard(d.board), drillId: d.id, index: active });
     if (!cur.title) patch({ title: d.title });
+  }
+  async function refreshLayoutFromDrawing() {
+    if (!layoutDrillId) return;
+    const { data } = await supabase.from("drills").select("id, title, board").eq("id", layoutDrillId).maybeSingle();
+    if (!data) return flash("الرسم ما عاد موجود", "err");
+    setRendering({ board: parseBoard(data.board), drillId: data.id, index: -1 });
   }
   async function refreshFromDrawing() {
     if (!cur.drill_id) return;
@@ -288,6 +329,8 @@ export default function SheetBuilder({ sheet, me, authorName, reviewerName, toda
       session_date: date || null,
       age_group: kind === "session" ? ageGroup : drills[0].age,
       drills: drills.map((d) => ({ ...d, title: d.title.trim() })),
+      layout_img: kind === "session" ? layoutImg : "",
+      layout_drill_id: kind === "session" ? layoutDrillId : null,
       ...(nextStatus ? { status: nextStatus } : {}),
       ...(note !== undefined ? { review_note: note } : {}),
     };
@@ -393,7 +436,7 @@ export default function SheetBuilder({ sheet, me, authorName, reviewerName, toda
   }
 
   const pages: React.ReactNode[] = [];
-  if (kind === "session") pages.push(<CoverPage key="cover" title={title} date={date} age={ageGroup} coach={coach} drills={drills} />);
+  if (kind === "session") pages.push(<CoverPage key="cover" title={title} date={date} age={ageGroup} coach={coach} drills={drills} layout={layoutImg} />);
   drills.forEach((d, i) => {
     const kicker = kind === "session" ? `${title || "حصة تدريبية"} · ${isMatch(d) ? "مباراة" : "تمرين"} ${i + 1} من ${drills.length}` : `${d.cat} · فئة ${d.age}`;
     pages.push(isMatch(d) ? <MatchPage key={d.id} d={d} date={date} coach={coach} kicker={kicker} /> : <DrillPage key={d.id} d={d} date={date} coach={coach} kicker={kicker} />);
@@ -469,6 +512,44 @@ export default function SheetBuilder({ sheet, me, authorName, reviewerName, toda
                   </select>
                 </div>
               </div>
+
+              {(!readOnly || layoutImg) && (
+                <>
+                  <h2>
+                    ترتيب الملعب <span className="ds-opt">اختياري</span>
+                  </h2>
+                  <label className="ds-drop compact">
+                    <input ref={layoutFileRef} type="file" accept="image/*" onChange={(e) => setLayoutImage(e.target.files?.[0])} disabled={readOnly} />
+                    {layoutImg ? (
+                      // eslint-disable-next-line @next/next/no-img-element
+                      <img className="thumb" src={layoutImg} alt="" />
+                    ) : (
+                      <>
+                        <strong>ارفع رسمة ترتيب الملعب</strong>
+                        <br />
+                        <span style={{ fontSize: 12 }}>توزيع تمارين الحصة على الملعب — تظهر في أول صفحة</span>
+                      </>
+                    )}
+                  </label>
+                  {!readOnly && (
+                    <div className="ds-imgtools">
+                      <button type="button" className="ds-btn" onClick={() => setPickOpen("layout")} disabled={uploading}>
+                        <PenTool size={14} /> اختر من رسوماتي
+                      </button>
+                      {layoutDrillId && (
+                        <button type="button" className="ds-btn" onClick={refreshLayoutFromDrawing} disabled={uploading} title="إعادة توليد الصورة من آخر نسخة من الرسم">
+                          <RefreshCw size={14} /> تحديث من الرسم
+                        </button>
+                      )}
+                      {layoutImg && (
+                        <button type="button" className="ds-btn" onClick={() => (setLayoutImg(""), setLayoutDrillId(null), setDirty(true))}>
+                          حذف الصورة
+                        </button>
+                      )}
+                    </div>
+                  )}
+                </>
+              )}
 
               <h2>تمارين الحصة</h2>
               <div className="ds-drills">
@@ -647,7 +728,7 @@ export default function SheetBuilder({ sheet, me, authorName, reviewerName, toda
           </label>
           {!readOnly && (
             <div className="ds-imgtools">
-              <button type="button" className="ds-btn" onClick={() => setPickOpen(true)} disabled={uploading}>
+              <button type="button" className="ds-btn" onClick={() => setPickOpen("drill")} disabled={uploading}>
                 <PenTool size={14} /> اختر من رسوماتي
               </button>
               {cur.drill_id && (
@@ -779,7 +860,7 @@ export default function SheetBuilder({ sheet, me, authorName, reviewerName, toda
         {rendering && <BoardStatic board={rendering.board} className="w-full h-auto" />}
       </div>
 
-      <DrawingPicker open={pickOpen} onClose={() => setPickOpen(false)} onPick={useDrawing} />
+      <DrawingPicker open={!!pickOpen} onClose={() => setPickOpen(false)} onPick={useDrawing} />
 
       <Modal open={returnOpen} onClose={() => setReturnOpen(false)} title="إرجاع الورقة للتعديل">
         <ReturnForm onClose={() => setReturnOpen(false)} onSend={sendBack} />
@@ -930,7 +1011,7 @@ export function DrillPage({ d, date, coach, kicker }: { d: SheetDrill; date: str
   );
 }
 
-export function CoverPage({ title, date, age, coach, drills }: { title: string; date: string; age: string; coach: string; drills: SheetDrill[] }) {
+export function CoverPage({ title, date, age, coach, drills, layout }: { title: string; date: string; age: string; coach: string; drills: SheetDrill[]; layout?: string | null }) {
   const total = totalMinutes(drills);
   const withImg = drills.filter((d) => d.img).slice(0, 6);
   const nDrills = drills.filter((d) => !isMatch(d)).length;
@@ -1007,7 +1088,7 @@ export function CoverPage({ title, date, age, coach, drills }: { title: string; 
         {withImg.length > 0 && (
           <section className="ds-sec">
             <h3>نظرة سريعة</h3>
-            <div className="ds-plan-thumbs">
+            <div className={clsx("ds-plan-thumbs", layout && "row")} style={layout ? { gridTemplateColumns: `repeat(${Math.max(3, withImg.length)}, 1fr)` } : undefined}>
               {withImg.map((d) => (
                 <div key={d.id}>
                   {/* eslint-disable-next-line @next/next/no-img-element */}
@@ -1017,6 +1098,17 @@ export function CoverPage({ title, date, age, coach, drills }: { title: string; 
                   </span>
                 </div>
               ))}
+            </div>
+          </section>
+        )}
+
+        {/* the pitch setup takes whatever is left of the page */}
+        {layout && (
+          <section className="ds-sec ds-layout-sec">
+            <h3 className="gold">ترتيب الملعب</h3>
+            <div className="ds-diagram ds-layout">
+              {/* eslint-disable-next-line @next/next/no-img-element */}
+              <img src={layout} alt="ترتيب الملعب" />
             </div>
           </section>
         )}
