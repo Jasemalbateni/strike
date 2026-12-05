@@ -270,6 +270,45 @@ export default function SheetBuilder({ sheet, me, authorName, reviewerName, toda
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, []);
 
+  /* A sheet can be saved with drawings linked but no pictures yet (a session prepared outside the browser,
+   * where a drawing cannot be turned into an image). On open, render every missing picture — the pitch setup
+   * and each drill — one after the other, then save, so nobody has to press «تحديث من الرسم» drill by drill. */
+  const autoTried = useRef<Set<string>>(new Set());
+  const autoBusy = useRef(false);
+  const [autoTick, setAutoTick] = useState(0);
+  const [autoFilled, setAutoFilled] = useState(0);
+  useEffect(() => {
+    if (!sheet || readOnly || rendering || uploading || autoBusy.current) return;
+    let next: { key: string; drillId: string; index: number } | null = null;
+    if (kind === "session" && layoutDrillId && !layoutImg && !autoTried.current.has("layout")) next = { key: "layout", drillId: layoutDrillId, index: -1 };
+    else {
+      const i = drills.findIndex((d) => !!d.drill_id && !d.img && !autoTried.current.has(d.id));
+      if (i >= 0) next = { key: drills[i].id, drillId: drills[i].drill_id as string, index: i };
+    }
+    if (!next) return;
+    const job = next;
+    autoTried.current.add(job.key);
+    autoBusy.current = true;
+    (async () => {
+      const { data } = await supabase.from("drills").select("id, board").eq("id", job.drillId).maybeSingle();
+      autoBusy.current = false;
+      if (!data) return setAutoTick((n) => n + 1); // the drawing is gone: move on to the next one
+      setAutoFilled((n) => n + 1);
+      setRendering({ board: parseBoard(data.board), drillId: data.id, index: job.index });
+    })();
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [rendering, uploading, drills, layoutImg, layoutDrillId, autoTick, readOnly]);
+  // once the queue is empty, keep what was rendered
+  const autoSaved = useRef(0);
+  useEffect(() => {
+    if (!autoFilled || autoFilled === autoSaved.current || rendering || uploading || autoBusy.current || saving || readOnly) return;
+    const pending = (kind === "session" && !!layoutDrillId && !layoutImg && !autoTried.current.has("layout")) || drills.some((d) => !!d.drill_id && !d.img && !autoTried.current.has(d.id));
+    if (pending) return;
+    autoSaved.current = autoFilled;
+    persist().then((ok) => ok && flash("أُضيفت الرسومات للورقة"));
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [autoFilled, autoTick, rendering, uploading, drills, layoutImg, saving]);
+
   function useDrawing(d: Drawing) {
     const target = pickOpen;
     setPickOpen(false);
