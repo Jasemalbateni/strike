@@ -56,4 +56,17 @@ export const EXTRA_ART = {
       { d: "M19 12A9 9 0 1 0 37 12A9 9 0 1 0 19 12Z", fill: "c1", stroke: K, sw: 1.8, round: true },
     ],
   },
+  /* BlazePod reaction light, seen from above: dark puck, LED ring in the chosen colour (c1), a bolt so it reads as "light" */
+  blazepod: {
+    w: 100,
+    h: 100,
+    defaults: { c1: "#4da8ff" },
+    paths: [
+      { d: "M2 50A48 48 0 1 0 98 50A48 48 0 1 0 2 50Z", fill: "c1t:#cfe8ff", stroke: null, sw: 0, round: true },
+      { d: "M10 50A40 40 0 1 0 90 50A40 40 0 1 0 10 50Z", fill: "#1b2330", stroke: K, sw: 2.4, round: true },
+      { d: "M19 50A31 31 0 1 0 81 50A31 31 0 1 0 19 50Z", fill: null, stroke: "c1", sw: 9, round: true },
+      { d: "M30 50A20 20 0 1 0 70 50A20 20 0 1 0 30 50Z", fill: "#2a3445", stroke: null, sw: 0, round: true },
+      { d: "M55 31L39 54H49L45 70L61 46H51Z", fill: "c1", stroke: null, sw: 0, round: true },
+    ],
+  },
 } satisfies Record<string, ArtAsset>;

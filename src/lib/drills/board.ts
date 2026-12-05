@@ -24,6 +24,7 @@ export const EQUIPMENT: EquipmentItem[] = [
   { key: "hoop", label: "حلقة", size: 1.1 },
   { key: "mannequin", label: "دمية", size: 1.45 },
   { key: "flag", label: "علم", size: 1.1 },
+  { key: "blazepod", label: "بليز بود (ضوء)", size: 0.8 },
   { key: "minigoal", label: "مرمى صغير", size: 1.35 },
   { key: "goal", label: "مرمى كبير", size: 2.44 },
   { key: "coach", label: "مدرب", size: 1 },
@@ -351,7 +352,7 @@ export function snapEnd(p: P, other: P, els: El[], u: number, skipId?: string): 
     if (e.id === skipId) continue;
     let r = 0;
     if (e.t === "token") r = tokenRadius(e, u);
-    else if (e.t === "art" && (e.art === "coach" || e.art === "ball" || e.art === "marker" || e.art === "cone3d" || e.art === "cone")) r = (artDims(e, u).w + artDims(e, u).h) / 4;
+    else if (e.t === "art" && (e.art === "coach" || e.art === "ball" || e.art === "marker" || e.art === "cone3d" || e.art === "cone" || e.art === "blazepod")) r = (artDims(e, u).w + artDims(e, u).h) / 4;
     else continue;
     const d = dist(p, e);
     if (d <= r + 4 && (!best || d < best.d)) best = { c: { x: e.x, y: e.y }, r, d };
