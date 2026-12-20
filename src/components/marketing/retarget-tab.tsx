@@ -76,6 +76,20 @@ function hourPhrase(childAge: string) {
   return "الساعة 5";
 }
 
+/** age filter, by training hour: 5 pm is ages 5–6, 6 pm is ages 7–9 */
+type AgeBand = "5-6" | "7-9";
+const AGE_BANDS: { id: AgeBand; label: string; min: number; max: number }[] = [
+  { id: "5-6", label: "5 إلى 6 (الساعة 5)", min: 5, max: 6 },
+  { id: "7-9", label: "7 إلى 9 (الساعة 6)", min: 7, max: 9 },
+];
+
+/** true when any child written in the free-text age (the brother too) falls in the band */
+function inAgeBand(childAge: string, band: AgeBand) {
+  const b = AGE_BANDS.find((x) => x.id === band);
+  if (!b) return true;
+  return (childAge.match(/\d+/g) ?? []).map(Number).some((n) => n >= b.min && n <= b.max);
+}
+
 /** the WhatsApp text that opens pre-filled — still editable before sending */
 function messageFor(lead: Lead, sender: string) {
   const hi = `هلا والله 👋 معك ${sender} من STRIKE.`;
@@ -115,6 +129,7 @@ export default function RetargetTab() {
   const [list, setList] = useState<ListId>("inrange");
   const [segment, setSegment] = useState<Segment | "all">("all");
   const [status, setStatus] = useState<Status | "all">("all");
+  const [age, setAge] = useState<AgeBand | "all">("all");
   const [offerOnly, setOfferOnly] = useState(false);
   const [query, setQuery] = useState("");
   const [refreshing, setRefreshing] = useState(false);
@@ -213,11 +228,12 @@ export default function RetargetTab() {
     return all
       .filter((l) => l.list === list)
       .filter((l) => segment === "all" || l.segment === segment)
+      .filter((l) => age === "all" || inAgeBand(l.child_age, age))
       .filter((l) => status === "all" || effective(l) === status)
       .filter((l) => !offerOnly || l.offer_fit)
       .filter((l) => !q || l.phone.includes(q) || l.info.includes(query.trim()) || l.note.includes(query.trim()))
       .sort((a, b) => SEGMENTS[a.segment].order - SEGMENTS[b.segment].order || String(b.first_contact).localeCompare(String(a.first_contact)));
-  }, [all, list, segment, status, offerOnly, query, effective]);
+  }, [all, list, segment, age, status, offerOnly, query, effective]);
 
   const sentToday = useMemo(() => {
     const today = format(new Date(), "yyyy-MM-dd");
@@ -243,6 +259,7 @@ export default function RetargetTab() {
               onClick={() => {
                 setList(l.id);
                 setSegment("all");
+                setAge("all");
               }}
               className={clsx("rounded-2xl border px-3 py-3 text-start transition", list === l.id ? "bg-navy border-navy text-white shadow" : "bg-white border-silver-200 text-navy hover:border-ice")}
             >
@@ -305,6 +322,19 @@ export default function RetargetTab() {
             </Chip>
           ))}
         </div>
+        {list === "inrange" && (
+          <div className="flex flex-wrap items-center gap-1.5">
+            <span className="text-ink-2 text-xs font-bold">العمر</span>
+            <Chip active={age === "all"} onClick={() => setAge("all")}>
+              كل الأعمار
+            </Chip>
+            {AGE_BANDS.map((b) => (
+              <Chip key={b.id} active={age === b.id} onClick={() => setAge(b.id)}>
+                {b.label} <span className="num opacity-70">{all.filter((l) => l.list === list && inAgeBand(l.child_age, b.id)).length}</span>
+              </Chip>
+            ))}
+          </div>
+        )}
         <div className="flex flex-wrap items-center gap-2">
           <label className="relative flex-1 min-w-[180px]">
             <Search size={16} className="absolute top-1/2 -translate-y-1/2 start-3 text-ink-2 pointer-events-none" />
@@ -330,7 +360,7 @@ export default function RetargetTab() {
 
       {/* the list */}
       {visible.length === 0 ? (
-        <EmptyState title="ما في أرقام بهالتصفية" hint="غيّر الشريحة أو الحالة." />
+        <EmptyState title="ما في أرقام بهالتصفية" hint="غيّر الشريحة أو العمر أو الحالة." />
       ) : (
         <div className="grid gap-2.5 lg:grid-cols-2">
           {visible.map((l) => (
